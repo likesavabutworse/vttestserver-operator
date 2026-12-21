@@ -630,10 +630,12 @@ func (r *VTTestServerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			predicate.GenerationChangedPredicate{}, predicate.AnnotationChangedPredicate{}))).
 		Owns(&appsv1.StatefulSet{}).
 		Owns(&corev1.Service{}).
-		Owns(&corev1.ConfigMap{}).
+		// ConfigMaps are watched as metadata only, so the cache does not hold their data. The manager
+		// client reads the data from the API server (ClientOptions).
+		Owns(&corev1.ConfigMap{}, builder.OnlyMetadata).
 		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(podToServer)).
 		Watches(&vtv1.VTTestServerSnapshot{}, handler.EnqueueRequestsFromMapFunc(snapshotToServer)).
-		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.configMapToServers)).
+		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.configMapToServers), builder.OnlyMetadata).
 		WithOptions(controller.Options{MaxConcurrentReconciles: r.MaxConcurrentReconciles}).
 		Named("vttestserver").
 		Complete(r)

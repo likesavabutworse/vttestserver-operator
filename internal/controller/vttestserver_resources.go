@@ -48,6 +48,7 @@ const (
 	labelName           = "app.kubernetes.io/name"
 	labelInstance       = "app.kubernetes.io/instance"
 	labelManaged        = "app.kubernetes.io/managed-by"
+	managedBy           = "vttestserver-operator"
 
 	restoreContainer = "restore"
 	myCnfContainer   = "apply-my-cnf"
@@ -58,7 +59,7 @@ func labelsFor(s *vtv1.VTTestServer) map[string]string {
 	return map[string]string{
 		labelName:     "vttestserver",
 		labelInstance: s.Name,
-		labelManaged:  "vttestserver-operator",
+		labelManaged:  managedBy,
 		labelServer:   s.Name,
 	}
 }

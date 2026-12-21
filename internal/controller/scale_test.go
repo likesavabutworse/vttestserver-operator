@@ -37,6 +37,8 @@ var _ = Describe("operator with 50 environments", Ordered, Label("scale"), func(
 		var err error
 		mgr, err = ctrl.NewManager(cfg, ctrl.Options{
 			Scheme:     scheme.Scheme,
+			Client:     ClientOptions(),
+			Cache:      CacheOptions(nil),
 			Metrics:    metricsserver.Options{BindAddress: "0"},
 			Controller: config.Controller{SkipNameValidation: new(true)},
 		})

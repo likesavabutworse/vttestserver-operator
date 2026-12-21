@@ -1,5 +1,6 @@
 metadata:
   labels:
+    app.kubernetes.io/managed-by: vttestserver-operator
     vttestserver-operator.io/snapshot: golden-1
   name: golden-1-upload
   namespace: ns
@@ -9,6 +10,7 @@ spec:
   template:
     metadata:
       labels:
+        app.kubernetes.io/managed-by: vttestserver-operator
         vttestserver-operator.io/snapshot: golden-1
     spec:
       containers:

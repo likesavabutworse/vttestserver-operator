@@ -462,6 +462,11 @@ func s3URI(snap *vtv1.VTTestServerSnapshot) string {
 	return fmt.Sprintf("s3://%s/%ssnapshots/%s", snap.Spec.S3.Bucket, p, snap.Name)
 }
 
+// jobLabels are on the Jobs and on their pods. The managed-by label keeps them in the operator cache.
+func jobLabels(snap *vtv1.VTTestServerSnapshot) map[string]string {
+	return map[string]string{jobLabel: snap.Name, labelManaged: managedBy}
+}
+
 func jobPodSpec(snap *vtv1.VTTestServerSnapshot, image string, args []string, volumes []corev1.Volume, mounts []corev1.VolumeMount) corev1.PodSpec {
 	return corev1.PodSpec{
 		RestartPolicy:      corev1.RestartPolicyNever,
@@ -489,12 +494,12 @@ func uploadJob(snap *vtv1.VTTestServerSnapshot, server *vtv1.VTTestServer, image
 	}
 	args = append(args, fingerprintArgs(server)...)
 	return &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: snap.Name + "-upload", Namespace: snap.Namespace, Labels: map[string]string{jobLabel: snap.Name}},
+		ObjectMeta: metav1.ObjectMeta{Name: snap.Name + "-upload", Namespace: snap.Namespace, Labels: jobLabels(snap)},
 		Spec: batchv1.JobSpec{
 			BackoffLimit:          ptr.To[int32](0),
 			ActiveDeadlineSeconds: new(int64(deadline.Seconds())),
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{jobLabel: snap.Name}},
+				ObjectMeta: metav1.ObjectMeta{Labels: jobLabels(snap)},
 				Spec: jobPodSpec(snap, image, args,
 					[]corev1.Volume{{Name: dataVolume, VolumeSource: corev1.VolumeSource{
 						PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: pvcName(server)},
@@ -508,11 +513,11 @@ func uploadJob(snap *vtv1.VTTestServerSnapshot, server *vtv1.VTTestServer, image
 func deleteJob(snap *vtv1.VTTestServerSnapshot, image string) *batchv1.Job {
 	args := append([]string{"delete", "--name", snap.Name}, s3Args(snap.Spec.S3)...)
 	return &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: snap.Name + "-delete", Namespace: snap.Namespace, Labels: map[string]string{jobLabel: snap.Name}},
+		ObjectMeta: metav1.ObjectMeta{Name: snap.Name + "-delete", Namespace: snap.Namespace, Labels: jobLabels(snap)},
 		Spec: batchv1.JobSpec{
 			BackoffLimit: ptr.To[int32](3),
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{jobLabel: snap.Name}},
+				ObjectMeta: metav1.ObjectMeta{Labels: jobLabels(snap)},
 				Spec:       jobPodSpec(snap, image, args, nil, nil),
 			},
 		},

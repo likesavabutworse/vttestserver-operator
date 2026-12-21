@@ -147,9 +147,10 @@ func main() {
 
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                 scheme,
+		Client:                 controller.ClientOptions(),
 		Metrics:                metricsServerOptions,
 		HealthProbeBindAddress: probeAddr,
-		Cache:                  cache.Options{DefaultNamespaces: namespaceConfig(watchNamespaces)},
+		Cache:                  controller.CacheOptions(namespaceConfig(watchNamespaces)),
 		LeaderElection:         enableLeaderElection,
 		LeaderElectionID:       "5ad0790a.vttestserver-operator.io",
 		LeaseDuration:          &leaseDuration,
