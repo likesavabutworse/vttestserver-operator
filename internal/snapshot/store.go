@@ -12,6 +12,9 @@ import (
 // ErrNotFound is returned when a snapshot, manifest or tag does not exist.
 var ErrNotFound = errors.New("not found")
 
+// ErrExists is returned when a snapshot with that name is already in the store.
+var ErrExists = errors.New("already exists")
+
 // Store is where snapshots live. S3 is the first implementation. The layout is
 //
 //	snapshots/<name>/data.tar.zst

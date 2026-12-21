@@ -316,6 +316,29 @@ var _ = Describe("VTTestServerSnapshot controller", func() {
 		Expect(getServer(s).Annotations).NotTo(HaveKey(vtv1.SnapshotHoldAnnot))
 	})
 
+	It("does not delete the S3 objects of another snapshot when its own name was taken", func() {
+		persistentReadyServer(ns, "shop")
+		snap := newSnap(ns, "dup", "shop")
+		snap.Spec.DeletionPolicy = vtv1.DeletionDelete
+		Expect(k8sClient.Create(ctx, snap)).To(Succeed())
+		reconcileSnap(r, snap)
+		reconcileSnap(r, snap)
+		reconcileSnap(r, snap) // the first pass adds the finalizer, so its status patch conflicts
+		var job batchv1.Job
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: "dup-upload"}, &job)).To(Succeed())
+		finishJob(&job, false, manifest.TerminationMessage{Error: "snapshot \"dup\" already exists", Exists: true})
+		reconcileSnap(r, snap)
+		Expect(getSnap(snap).Status.Phase).To(Equal(vtv1.SnapshotFailed))
+
+		Expect(k8sClient.Delete(ctx, getSnap(snap))).To(Succeed())
+		reconcileSnap(r, snap)
+		Eventually(func() bool {
+			return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(snap), &vtv1.VTTestServerSnapshot{}))
+		}).Should(BeTrue())
+		err := k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: "dup-delete"}, &batchv1.Job{})
+		Expect(apierrors.IsNotFound(err)).To(BeTrue(), "no delete Job may run for a snapshot that wrote nothing")
+	})
+
 	holdBy := func(s *vtv1.VTTestServer, snapName string) {
 		s = getServer(s)
 		s.Annotations = map[string]string{vtv1.SnapshotHoldAnnot: snapName}

@@ -43,7 +43,7 @@ func Take(ctx context.Context, st Store, o TakeOptions) (manifest.Manifest, erro
 		return manifest.Manifest{}, err
 	}
 	if _, err := st.Manifest(ctx, o.Name); err == nil {
-		return manifest.Manifest{}, fmt.Errorf("snapshot %q already exists", o.Name)
+		return manifest.Manifest{}, fmt.Errorf("snapshot %q %w", o.Name, ErrExists)
 	} else if !errors.Is(err, ErrNotFound) {
 		return manifest.Manifest{}, err
 	}

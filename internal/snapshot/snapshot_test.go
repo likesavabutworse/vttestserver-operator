@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -50,7 +51,7 @@ func TestTakeRefusesDuplicateAndBadNames(t *testing.T) {
 	dir := seed(t)
 	take(t, st, dir, "g1")
 	ctx := context.Background()
-	if _, err := Take(ctx, st, TakeOptions{DataDir: dir, Name: "g1", Fingerprint: fp}); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if _, err := Take(ctx, st, TakeOptions{DataDir: dir, Name: "g1", Fingerprint: fp}); !errors.Is(err, ErrExists) || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("want already exists, got %v", err)
 	}
 	if _, err := Take(ctx, st, TakeOptions{DataDir: dir, Name: "../x", Fingerprint: fp}); err == nil {

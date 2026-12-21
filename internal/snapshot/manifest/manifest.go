@@ -49,6 +49,8 @@ type TerminationMessage struct {
 	SHA256    string `json:"sha256,omitempty"`
 	SizeBytes int64  `json:"sizeBytes,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// Exists is set when the snapshot failed because its name is taken. Nothing of it was written.
+	Exists bool `json:"exists,omitempty"`
 }
 
 // ParseKeyspace parses the "name:shards" flag form.

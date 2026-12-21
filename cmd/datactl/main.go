@@ -83,7 +83,9 @@ func writeTermination(path string, msg manifest.TerminationMessage) {
 func runWithTermination(terminationLog string, fn func() error) error {
 	err := fn()
 	if err != nil {
-		writeTermination(terminationLog, manifest.TerminationMessage{Error: err.Error()})
+		writeTermination(terminationLog, manifest.TerminationMessage{
+			Error: err.Error(), Exists: errors.Is(err, snapshot.ErrExists),
+		})
 	}
 	return err
 }

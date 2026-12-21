@@ -47,6 +47,9 @@ import (
 const (
 	pollInterval = 3 * time.Second
 	jobLabel     = "vttestserver-operator.io/snapshot"
+
+	// reasonNameTaken marks a failed snapshot that wrote nothing, because another snapshot has its name.
+	reasonNameTaken = "NameTaken"
 )
 
 // VTTestServerSnapshotReconciler reconciles a VTTestServerSnapshot object
@@ -247,7 +250,14 @@ func (r *VTTestServerSnapshotReconciler) upload(ctx context.Context, snap *vtv1.
 		if msg.Error == "" {
 			msg.Error = "the snapshot Job failed" + jobFailureReason(&job) + ": see the Job pod logs"
 		}
-		return r.failSnapshot(ctx, snap, server, msg.Error)
+		res, err := r.failSnapshot(ctx, snap, server, msg.Error)
+		if msg.Exists {
+			// The name belongs to another snapshot. Deleting this object must not delete that one's data.
+			meta.SetStatusCondition(&snap.Status.Conditions, metav1.Condition{
+				Type: vtv1.ConditionSnapshot, Status: metav1.ConditionFalse, Reason: reasonNameTaken, Message: msg.Error, ObservedGeneration: snap.Generation,
+			})
+		}
+		return res, err
 	case !done:
 		return ctrl.Result{RequeueAfter: pollInterval}, nil
 	}
@@ -355,7 +365,11 @@ func (r *VTTestServerSnapshotReconciler) finalize(ctx context.Context, snap *vtv
 	if !controllerutil.ContainsFinalizer(snap, vtv1.SnapshotFinalizer) {
 		return ctrl.Result{}, nil
 	}
-	// A snapshot that never reached the store has nothing to delete, but the delete is harmless.
+	// A snapshot that lost its name to another one wrote nothing. Deleting by that name would delete the other one.
+	if c := meta.FindStatusCondition(snap.Status.Conditions, vtv1.ConditionSnapshot); c != nil && c.Reason == reasonNameTaken {
+		controllerutil.RemoveFinalizer(snap, vtv1.SnapshotFinalizer)
+		return ctrl.Result{}, r.Update(ctx, snap)
+	}
 	done, err := r.runDelete(ctx, snap)
 	if err != nil {
 		return ctrl.Result{}, err
