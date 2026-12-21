@@ -316,6 +316,35 @@ var _ = Describe("VTTestServerSnapshot controller", func() {
 		Expect(getServer(s).Annotations).NotTo(HaveKey(vtv1.SnapshotHoldAnnot))
 	})
 
+	It("waits for the result of a finished Job instead of becoming Ready with an empty checksum", func() {
+		s := persistentReadyServer(ns, "shop")
+		snap := newSnap(ns, "early", "shop")
+		Expect(k8sClient.Create(ctx, snap)).To(Succeed())
+		reconcileSnap(r, snap)
+		reconcileSnap(r, snap)
+		var job batchv1.Job
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: "early-upload"}, &job)).To(Succeed())
+
+		By("the Job is Complete, but the pod result has not reached the controller yet")
+		finishJob(&job, true, manifest.TerminationMessage{})
+		res := reconcileSnap(r, snap)
+		got := getSnap(snap)
+		Expect(got.Status.Phase).To(Equal(vtv1.SnapshotUploading))
+		Expect(res.RequeueAfter).To(Equal(pollInterval))
+		Expect(getServer(s).Annotations).To(HaveKey(vtv1.SnapshotHoldAnnot))
+
+		By("the result arrives")
+		var pod corev1.Pod
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: "early-upload-pod"}, &pod)).To(Succeed())
+		raw, _ := json.Marshal(manifest.TerminationMessage{Name: "early", SHA256: "abc123", SizeBytes: 4096})
+		pod.Status.ContainerStatuses[0].State.Terminated.Message = string(raw)
+		Expect(k8sClient.Status().Update(ctx, &pod)).To(Succeed())
+		reconcileSnap(r, snap)
+		got = getSnap(snap)
+		Expect(got.Status.Phase).To(Equal(vtv1.SnapshotReady))
+		Expect(got.Status.SHA256).To(Equal("abc123"))
+	})
+
 	It("does not delete the S3 objects of another snapshot when its own name was taken", func() {
 		persistentReadyServer(ns, "shop")
 		snap := newSnap(ns, "dup", "shop")

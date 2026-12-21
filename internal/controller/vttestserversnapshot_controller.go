@@ -265,6 +265,10 @@ func (r *VTTestServerSnapshotReconciler) upload(ctx context.Context, snap *vtv1.
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	if msg.SHA256 == "" {
+		// The Job and its pod come from separate caches. The pod result has not arrived yet.
+		return ctrl.Result{RequeueAfter: pollInterval}, nil
+	}
 	now := metav1.Now()
 	snap.Status.CompletedAt = &now
 	snap.Status.SHA256 = msg.SHA256
