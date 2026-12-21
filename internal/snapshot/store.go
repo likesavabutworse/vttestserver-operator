@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -79,7 +80,7 @@ func (s *MemStore) Fetch(_ context.Context, name string) (io.ReadCloser, error) 
 	if !ok {
 		return nil, ErrNotFound
 	}
-	return io.NopCloser(bytesReader(b)), nil
+	return io.NopCloser(bytes.NewReader(b)), nil
 }
 
 func (s *MemStore) PutData(_ context.Context, name string, r io.Reader) error {

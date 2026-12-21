@@ -4,13 +4,10 @@ package vitess
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net"
-	"reflect"
 	"strconv"
 	"strings"
-	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -76,49 +73,6 @@ func (c *Client) ApplyVSchema(ctx context.Context, keyspace string, vschemaJSON 
 	return nil
 }
 
-// GetVSchema returns the VSchema of a keyspace as JSON.
-func (c *Client) GetVSchema(ctx context.Context, keyspace string) ([]byte, error) {
-	resp, err := c.c.GetVSchema(ctx, &vtctldatapb.GetVSchemaRequest{Keyspace: keyspace})
-	if err != nil {
-		return nil, fmt.Errorf("get VSchema of keyspace %s: %w", keyspace, err)
-	}
-	return protojson.Marshal(resp.VSchema)
-}
-
-// VSchemaEqual reports whether two VSchema JSON documents hold the same VSchema.
-// Defaults such as an absent "sharded: false" do not count as a difference.
-func VSchemaEqual(a, b []byte) (bool, error) {
-	va, err := ParseVSchema(a)
-	if err != nil {
-		return false, err
-	}
-	vb, err := ParseVSchema(b)
-	if err != nil {
-		return false, err
-	}
-	na, err := normalize(va)
-	if err != nil {
-		return false, err
-	}
-	nb, err := normalize(vb)
-	if err != nil {
-		return false, err
-	}
-	return reflect.DeepEqual(na, nb), nil
-}
-
-func normalize(vs *vschemapb.Keyspace) (any, error) {
-	b, err := protojson.Marshal(vs)
-	if err != nil {
-		return nil, err
-	}
-	var v any
-	if err := json.Unmarshal(b, &v); err != nil {
-		return nil, err
-	}
-	return v, nil
-}
-
 // ExecSQL runs statements in a keyspace through vtgate. vtctld ApplySchema is not
 // implemented in vtcombo, so vttestserver needs the MySQL protocol for DDL. Each
 // statement must be idempotent, because the operator runs them again after a pod restart.
@@ -147,24 +101,6 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
-}
-
-// WaitReady polls GetKeyspaces until the topology answers or the timeout ends.
-func (c *Client) WaitReady(ctx context.Context, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	for {
-		if _, err := c.c.GetKeyspaces(ctx, &vtctldatapb.GetKeyspacesRequest{}); err == nil {
-			return nil
-		} else if ctx.Err() != nil {
-			return fmt.Errorf("vtctld not ready: %w", err)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
 }
 
 // SplitStatements splits a SQL file into statements on semicolons that end a

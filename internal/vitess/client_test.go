@@ -35,17 +35,6 @@ func TestParseVSchema(t *testing.T) {
 	}
 }
 
-func TestVSchemaEqual(t *testing.T) {
-	same, err := VSchemaEqual([]byte(shardedVSchema), []byte(`{"tables":{"customer":{"auto_increment":{"sequence":"customer_seq","column":"customer_id"},"column_vindexes":[{"name":"xxhash","column":"customer_id"}]}},"vindexes":{"xxhash":{"type":"xxhash"}},"sharded":true}`))
-	if err != nil || !same {
-		t.Fatalf("key order must not matter: %v %v", same, err)
-	}
-	same, err = VSchemaEqual([]byte(`{}`), []byte(shardedVSchema))
-	if err != nil || same {
-		t.Fatalf("different VSchemas: %v %v", same, err)
-	}
-}
-
 func TestSplitStatements(t *testing.T) {
 	sql := `-- sequences
 create table if not exists customer_seq(id int, next_id bigint, cache bigint, primary key(id)) comment 'vitess_sequence';

@@ -1,7 +1,6 @@
 package snapshot
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,8 +12,6 @@ import (
 
 	"github.com/likesavabutworse/vttestserver-operator/internal/snapshot/manifest"
 )
-
-func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
 
 // TakeOptions are the inputs of Take.
 type TakeOptions struct {
