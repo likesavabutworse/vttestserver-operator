@@ -1,0 +1,19 @@
+#!/bin/sh
+# Rejects commit subjects that don't follow Conventional Commits
+# (https://www.conventionalcommits.org): type(scope)!: description.
+# release-please reads these to pick the next version and write CHANGELOG.md.
+# Enable locally with `make hooks`; CI runs the same check on pushed commits.
+subject=$(head -n 1 "$1")
+case "$subject" in
+'Merge '* | 'Revert '* | 'fixup! '* | 'squash! '* | 'amend! '*) exit 0 ;;
+esac
+if printf '%s\n' "$subject" | grep -Eq '^(feat|fix|perf|refactor|docs|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: [^ ]'; then
+	exit 0
+fi
+cat >&2 <<MSG
+commit-msg: subject is not a Conventional Commit:
+  $subject
+want "type(scope): description", e.g. "fix(ignore): match annotation on exact path".
+types: feat fix perf refactor docs test build ci chore revert; add ! before : for a breaking change.
+MSG
+exit 1

@@ -85,6 +85,8 @@ make docker-buildx IMG=<registry>/vttestserver-operator:<tag> \
 - Put no internal or production information in this repository: no real database or keyspace names, VSchemas,
   bucket names or ticket numbers. Test data is synthetic or comes from the Vitess examples (Apache-2.0).
 - Write a failing test first for a bug fix.
+- Commit subjects follow Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, ...; `!` for a breaking
+  change). CI checks them, and `make hooks` checks them locally.
 - Write documents in short sentences and plain words.
 
 ## Test and run
@@ -93,6 +95,7 @@ make docker-buildx IMG=<registry>/vttestserver-operator:<tag> \
 make test         # unit tests and envtest
 make lint
 make helm-check   # helm lint, and the chart against the generated CRDs and RBAC rules
+make hooks        # check commit subjects locally (Conventional Commits)
 tilt up           # the full workflow on a local cluster; see README.md
 ```
 

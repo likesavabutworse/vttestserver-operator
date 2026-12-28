@@ -62,6 +62,10 @@ helm-check: ## Lint the Helm chart and check that its CRDs and RBAC rules match 
 	helm lint dist/chart
 	hack/check-chart.sh
 
+.PHONY: hooks
+hooks: ## Check commit subjects locally (Conventional Commits). CI checks them too.
+	git config core.hooksPath .githooks
+
 ##@ Build
 
 .PHONY: build
