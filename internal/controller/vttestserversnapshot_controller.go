@@ -537,7 +537,7 @@ func uploadJob(snap *vtv1.VTTestServerSnapshot, server *vtv1.VTTestServer, image
 		args = append(args, "--tag", t)
 	}
 	// Snapshot names are unique only within a namespace, and many namespaces can share one bucket.
-	args = append(args, "--owner", snap.Namespace)
+	args = append(args, "--owner", snap.Namespace, "--vitess-version", server.Spec.Image)
 	args = append(args, fingerprintArgs(server)...)
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{Name: uploadJobName(snap.Name), Namespace: snap.Namespace, Labels: jobLabels(snap)},

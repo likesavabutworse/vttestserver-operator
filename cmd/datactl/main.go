@@ -126,7 +126,7 @@ func newSnapshotCmd() *cobra.Command {
 	fl.StringVar(&dataDir, "data-dir", "/vt/vtdataroot", "vttestserver data dir")
 	fl.StringVar(&name, "name", "", "snapshot name")
 	fl.StringArrayVar(&tags, "tag", nil, "tag to point at the snapshot, repeatable")
-	fl.StringVar(&vitess, "vitess-version", "", "Vitess version to record in the manifest")
+	fl.StringVar(&vitess, "vitess-version", "", "Vitess version or server image to record in the manifest")
 	fl.StringVar(&owner, "owner", "datactl",
 		"who reserves the snapshot name; a name that another owner reserved is refused")
 	_ = cmd.MarkFlagRequired("name")

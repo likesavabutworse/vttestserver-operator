@@ -31,6 +31,8 @@ spec:
         - latest
         - --owner
         - ns
+        - --vitess-version
+        - vitess/vttestserver:mysql84
         - --keyspace
         - commerce:1
         - --keyspace
