@@ -86,7 +86,8 @@ A `VTTestServerSnapshot` captures the data of one `VTTestServer` and stores it i
 restore from it later. Taking a snapshot briefly stops the source instance, archives its data directory, and
 starts it again -- plan for that interruption if the source instance is in active use. `tags` let a
 restoring `VTTestServer` ask for "the latest snapshot named X" instead of a specific snapshot name.
-`deletionPolicy` and `ttl` control whether and when the S3 objects are cleaned up.
+`deletionPolicy` and `ttl` control whether and when the S3 objects are cleaned up. When a whole namespace is
+deleted, no Job can start in it, so the S3 objects of its `Delete` snapshots stay: an event names where they are.
 See [examples/snapshot.yaml](examples/snapshot.yaml).
 
 ## Typical workflow

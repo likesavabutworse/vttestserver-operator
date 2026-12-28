@@ -375,6 +375,15 @@ func (r *VTTestServerSnapshotReconciler) finalize(ctx context.Context, snap *vtv
 		return ctrl.Result{}, r.Update(ctx, snap)
 	}
 	done, err := r.runDelete(ctx, snap)
+	if apierrors.HasStatusCause(err, corev1.NamespaceTerminatingCause) {
+		// No new Job can start in a namespace that is being deleted, and its S3 credentials go with it.
+		// Waiting would keep the namespace from ever going away, so keep the S3 objects instead.
+		msg := fmt.Sprintf("the namespace is being deleted, so no Job can delete the S3 objects at %s: delete them by hand", s3URI(snap))
+		logf.FromContext(ctx).Info(msg)
+		r.Recorder.Eventf(snap, nil, corev1.EventTypeWarning, "S3ObjectsKept", "Delete", "%s", msg)
+		controllerutil.RemoveFinalizer(snap, vtv1.SnapshotFinalizer)
+		return ctrl.Result{}, r.Update(ctx, snap)
+	}
 	if err != nil {
 		return ctrl.Result{}, err
 	}

@@ -505,6 +505,24 @@ var _ = Describe("VTTestServerSnapshot controller", func() {
 		Expect(getSnap(snap).Status.Phase).To(Equal(vtv1.SnapshotReady))
 	})
 
+	It("lets go of a Delete snapshot in a namespace that is being deleted, where no Job can start", func() {
+		snap := newSnap(ns, "gone", "shop")
+		snap.Spec.DeletionPolicy = vtv1.DeletionDelete
+		Expect(k8sClient.Create(ctx, snap)).To(Succeed())
+		reconcileSnap(r, snap)
+		Expect(getSnap(snap).Finalizers).To(ContainElement(vtv1.SnapshotFinalizer))
+
+		// envtest runs no namespace controller, so the namespace stays Terminating, as it does
+		// in a real cluster while this finalizer holds it.
+		Expect(k8sClient.Delete(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}})).To(Succeed())
+		Expect(k8sClient.Delete(ctx, getSnap(snap))).To(Succeed())
+		reconcileSnap(r, snap)
+		Eventually(func() bool {
+			return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(snap), &vtv1.VTTestServerSnapshot{}))
+		}).Should(BeTrue())
+		Expect(r.Recorder.(*events.FakeRecorder).Events).To(Receive(ContainSubstring("S3 objects")))
+	})
+
 	It("adds no finalizer for Retain, and deletes the S3 objects first for Delete", func() {
 		keep := newSnap(ns, "keep", "shop")
 		Expect(k8sClient.Create(ctx, keep)).To(Succeed())
