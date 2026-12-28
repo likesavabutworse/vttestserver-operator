@@ -27,3 +27,20 @@ jobs:
         run: make lint-config
       - name: Run linter
         run: make lint
+
+  release-config:
+    permissions:
+      contents: read
+    name: Check GoReleaser configuration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check .goreleaser.yaml
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: check
