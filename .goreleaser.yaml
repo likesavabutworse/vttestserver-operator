@@ -29,5 +29,13 @@ checksum:
 # The manager and datactl container images are built and signed by the
 # manager-image/datactl-image jobs in release.yaml, not by GoReleaser.
 
+# release-please writes the notes and CHANGELOG.md and creates the release as a
+# draft (with its tag); GoReleaser attaches the binaries and then publishes it,
+# so a release never shows up as "latest" without its binaries.
 changelog:
-  use: github-native
+  disable: true
+
+release:
+  mode: keep-existing
+  # Drafts aren't found by tag, only by name ("v1.2.3" from both tools).
+  use_existing_draft: true

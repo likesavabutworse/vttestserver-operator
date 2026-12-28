@@ -34,8 +34,8 @@ can restore from that snapshot, so every PR environment or CI run starts from th
 ```sh
 helm install vttestserver-operator \
   oci://ghcr.io/likesavabutworse/charts/vttestserver-operator \
-  --version 0.1.0 \
-  --namespace vttestserver-operator-system --create-namespace
+  --namespace vttestserver-operator-system --create-namespace \
+  --version 0.1.2 # x-release-please-version
 ```
 
 This installs the CRDs and the operator, watching every namespace with a ClusterRole. See
@@ -163,6 +163,14 @@ In the Tilt UI, trigger the manual resources in this order: `golden-source`, `go
 `pr-env`, `pr-env-verify` to run the workflow above against a real cluster. `tilt ci` runs the same
 workflow non-interactively.
 
+
+## Releases
+
+Commit subjects follow [Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, ...; `!` marks
+a breaking change). CI checks them, and `make hooks` checks them locally. On every push to `main`,
+[release-please](https://github.com/googleapis/release-please) updates an open release PR with the next version and
+its [CHANGELOG.md](CHANGELOG.md) entry. Merging that PR tags the release. The release workflow then pushes the images
+and the chart to `ghcr.io` and attaches the `datactl` binaries. Before 1.0, a breaking change bumps the minor version.
 
 ## Guides
 

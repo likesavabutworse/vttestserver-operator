@@ -30,13 +30,15 @@ Served on the metrics port of the chart, next to the standard controller-runtime
 
 ## Releasing
 
-Pushing a tag matching `v*` runs `.github/workflows/release.yaml`: it builds and pushes the `manager` and
-`datactl` images (multi-arch, `linux/amd64`/`linux/arm64`) and the Helm chart to `ghcr.io`, and publishes
-standalone `datactl` binaries (`linux`/`darwin`, `amd64`/`arm64`) to a GitHub release, with everything's
-version derived from the git tag. `dist/chart/values.yaml` defaults `manager.image.repository` and
-`datactl.image.repository` to the published `ghcr.io` paths, so the published chart installs with no `--set`
-overrides. The `binaries` job (GoReleaser, config in `.goreleaser.yaml`) only runs on an actual tag push, not
-on a manual `workflow_dispatch`, since it needs a tag ref to derive the version from.
+Releases come from [release-please](https://github.com/googleapis/release-please). On every push to `main`,
+`.github/workflows/release.yaml` updates an open release PR with the next version and its `CHANGELOG.md` entry,
+computed from the Conventional Commit subjects. Merging that PR tags the release and creates it as a draft. The
+same workflow then builds and pushes the `manager` and `datactl` images (multi-arch, `linux/amd64`/`linux/arm64`)
+and the Helm chart to `ghcr.io`, and GoReleaser (config in `.goreleaser.yaml`) attaches standalone `datactl`
+binaries (`linux`/`darwin`, `amd64`/`arm64`) and publishes the release. Everything's version comes from the tag.
+An ordinary merge to `main` publishes nothing. Do not edit `CHANGELOG.md` or `.release-please-manifest.json` by
+hand. `dist/chart/values.yaml` defaults `manager.image.repository` and `datactl.image.repository` to the published
+`ghcr.io` paths, so the published chart installs with no `--set` overrides.
 
 Each image gets an SPDX SBOM and SLSA provenance attestation (`sbom: true`/`provenance: true` on
 `docker/build-push-action`), and is signed keyless with `cosign`, using the workflow's own GitHub OIDC
