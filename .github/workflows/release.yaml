@@ -57,8 +57,10 @@ jobs:
             gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15 > /dev/null
           done
 
+  # GoReleaser publishes the draft release, so it runs last: a release must not show up as "latest"
+  # while its images or its chart are missing, or the install steps in the README fail.
   binaries:
-    needs: [release-please, ci]
+    needs: [release-please, chart]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
