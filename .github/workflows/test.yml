@@ -38,7 +38,23 @@ jobs:
           # A dependency bump starts from the previous cache, not from nothing.
           restore-keys: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
 
+      - name: Read the tool versions
+        id: tools
+        # controller-gen's version is in the Makefile; setup-envtest and the envtest
+        # binaries follow controller-runtime and k8s.io/api in go.mod.
+        run: echo "versions=$(go list -m -f '{{.Version}}' sigs.k8s.io/controller-runtime k8s.io/api | tr '\n' '-')" >> "$GITHUB_OUTPUT"
+
+      # The Makefile installs each tool under a versioned name and skips it when
+      # it is there, so an older cache is safe to start from.
+      - name: Cache the tools and envtest binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: bin
+          key: bin-${{ runner.os }}-${{ steps.tools.outputs.versions }}${{ hashFiles('Makefile') }}
+          restore-keys: bin-${{ runner.os }}-
+
+      - name: Check go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
       - name: Running Tests
-        run: |
-          go mod tidy
-          make test
+        run: make test
