@@ -15,6 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  actions: read # to wait for the test and lint runs
   contents: write # for release-please and goreleaser to create the GitHub release
   issues: write # for release-please's labels
   pull-requests: write # for release-please's release PR
@@ -31,9 +32,32 @@ jobs:
       - id: rp
         uses: googleapis/release-please-action@v5
 
-  binaries:
+  # The test and lint workflows already check this commit; publish only if they
+  # passed, rather than running the same checks a second time here.
+  ci:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for test and lint to pass on this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          for workflow in test.yml lint.yml; do
+            id=
+            for _ in $(seq 30); do
+              id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$SHA" \
+                --event push --limit 1 --json databaseId --jq '.[0].databaseId')
+              if [ -n "$id" ]; then break; fi
+              sleep 10
+            done
+            if [ -z "$id" ]; then echo "::error::no $workflow run found for $SHA"; exit 1; fi
+            gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15 > /dev/null
+          done
+
+  binaries:
+    needs: [release-please, ci]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -55,8 +79,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   manager-image:
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    needs: [release-please, ci]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -99,8 +122,7 @@ jobs:
         run: cosign sign --yes "ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}"
 
   datactl-image:
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    needs: [release-please, ci]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
