@@ -35,7 +35,7 @@ can restore from that snapshot, so every PR environment or CI run starts from th
 helm install vttestserver-operator \
   oci://ghcr.io/likesavabutworse/charts/vttestserver-operator \
   --namespace vttestserver-operator-system --create-namespace \
-  --version 0.1.2 # x-release-please-version
+  --version 0.2.0 # x-release-please-version
 ```
 
 This installs the CRDs and the operator, watching every namespace with a ClusterRole. See
