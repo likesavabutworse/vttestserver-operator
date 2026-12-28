@@ -29,6 +29,8 @@ spec:
         - --force-path-style
         - --tag
         - latest
+        - --owner
+        - ns
         - --keyspace
         - commerce:1
         - --keyspace

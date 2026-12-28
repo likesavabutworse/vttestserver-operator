@@ -165,6 +165,28 @@ func TestS3StoreDeleteKeepsOtherSnapshots(t *testing.T) {
 	}
 }
 
+func TestS3StoreClaim(t *testing.T) {
+	st := newTestS3Store(t)
+	ctx := context.Background()
+	const name = "claim-test"
+	t.Cleanup(func() { _ = st.Delete(ctx, name) })
+	if err := st.Claim(ctx, name, "pr-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Claim(ctx, name, "pr-2"); !errors.Is(err, ErrExists) {
+		t.Fatalf("a second owner must get ErrExists, got %v", err)
+	}
+	if err := st.Claim(ctx, name, "pr-1"); err != nil {
+		t.Fatalf("the owner may claim again: %v", err)
+	}
+	if err := st.Delete(ctx, name); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Claim(ctx, name, "pr-2"); err != nil {
+		t.Fatalf("a deleted snapshot frees its name: %v", err)
+	}
+}
+
 func TestS3StoreNeedsBucket(t *testing.T) {
 	if _, err := NewS3Store(context.Background(), S3Options{}); err == nil {
 		t.Fatal("want error without a bucket")

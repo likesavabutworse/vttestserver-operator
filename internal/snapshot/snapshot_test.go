@@ -37,12 +37,31 @@ func take(t *testing.T, st Store, dir, name string, tags ...string) manifest.Man
 func TestTakeWriteOrder(t *testing.T) {
 	st := NewMemStore()
 	take(t, st, seed(t), "g1", "latest", "golden")
-	want := []string{"data", "manifest", "tag", "tag"}
+	want := []string{"claim", "data", "manifest", "tag", "tag"}
 	if !reflect.DeepEqual(st.Order, want) {
 		t.Fatalf("order %v, want %v", st.Order, want)
 	}
 	if st.Tags["latest"] != "g1" || st.Tags["golden"] != "g1" {
 		t.Fatalf("tags: %v", st.Tags)
+	}
+}
+
+func TestTakeRefusesANameThatAnotherOwnerClaimed(t *testing.T) {
+	st := NewMemStore()
+	ctx := context.Background()
+	// Another namespace started an upload with this name and has not written its manifest yet.
+	if err := st.Claim(ctx, "seed", "pr-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Take(ctx, st, TakeOptions{DataDir: seed(t), Name: "seed", Owner: "pr-2", Fingerprint: fp}); !errors.Is(err, ErrExists) {
+		t.Fatalf("want ErrExists, got %v", err)
+	}
+	if len(st.Data) != 0 {
+		t.Fatal("wrote data under a name that another owner claimed")
+	}
+	// The owner may retry an upload that failed before its manifest was written.
+	if _, err := Take(ctx, st, TakeOptions{DataDir: seed(t), Name: "seed", Owner: "pr-1", Fingerprint: fp}); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -110,6 +110,7 @@ func newSnapshotCmd() *cobra.Command {
 		name    string
 		tags    []string
 		vitess  string
+		owner   string
 	)
 	cmd := &cobra.Command{
 		Use:   "snapshot",
@@ -126,7 +127,7 @@ func newSnapshotCmd() *cobra.Command {
 					return err
 				}
 				m, err := snapshot.Take(cmd.Context(), st, snapshot.TakeOptions{
-					DataDir: dataDir, Name: name, Tags: tags, Fingerprint: fp, Vitess: vitess,
+					DataDir: dataDir, Name: name, Owner: owner, Tags: tags, Fingerprint: fp, Vitess: vitess,
 				})
 				if err != nil {
 					return err
@@ -145,6 +146,8 @@ func newSnapshotCmd() *cobra.Command {
 	fl.StringVar(&name, "name", "", "snapshot name")
 	fl.StringArrayVar(&tags, "tag", nil, "tag to point at the snapshot, repeatable")
 	fl.StringVar(&vitess, "vitess-version", "", "Vitess version to record in the manifest")
+	fl.StringVar(&owner, "owner", "datactl",
+		"who reserves the snapshot name; a name that another owner reserved is refused")
 	_ = cmd.MarkFlagRequired("name")
 	return cmd
 }

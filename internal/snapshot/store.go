@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 
@@ -18,10 +19,14 @@ var ErrExists = errors.New("already exists")
 
 // Store is where snapshots live. S3 is the first implementation. The layout is
 //
+//	snapshots/<name>/claim          text file with the owner that reserved the name
 //	snapshots/<name>/data.tar.zst
 //	snapshots/<name>/manifest.json
 //	tags/<tag>                      text file with the snapshot name
 type Store interface {
+	// Claim reserves a snapshot name for owner before anything else is written. It fails with ErrExists
+	// when another owner holds the name. The same owner may claim again, to retry a failed upload.
+	Claim(ctx context.Context, name, owner string) error
 	// Resolve returns the snapshot name a tag points to.
 	Resolve(ctx context.Context, tag string) (string, error)
 	// Manifest reads the manifest of a snapshot.
@@ -44,13 +49,25 @@ type MemStore struct {
 	Data      map[string][]byte
 	Manifests map[string][]byte
 	Tags      map[string]string
+	Claims    map[string]string
 	// Order records the calls to the Put methods, for tests of the write order.
 	Order []string
 }
 
 // NewMemStore returns an empty MemStore.
 func NewMemStore() *MemStore {
-	return &MemStore{Data: map[string][]byte{}, Manifests: map[string][]byte{}, Tags: map[string]string{}}
+	return &MemStore{Data: map[string][]byte{}, Manifests: map[string][]byte{}, Tags: map[string]string{}, Claims: map[string]string{}}
+}
+
+func (s *MemStore) Claim(_ context.Context, name, owner string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if o, ok := s.Claims[name]; ok && o != owner {
+		return fmt.Errorf("snapshot %q is claimed by %q: %w", name, o, ErrExists)
+	}
+	s.Claims[name] = owner
+	s.Order = append(s.Order, "claim")
+	return nil
 }
 
 func (s *MemStore) Resolve(_ context.Context, tag string) (string, error) {
@@ -118,6 +135,7 @@ func (s *MemStore) PutTag(_ context.Context, tag, name string) error {
 func (s *MemStore) Delete(_ context.Context, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.Claims, name)
 	delete(s.Data, name)
 	delete(s.Manifests, name)
 	for t, n := range s.Tags {

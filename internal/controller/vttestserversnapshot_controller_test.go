@@ -260,7 +260,7 @@ var _ = Describe("VTTestServerSnapshot controller", func() {
 		Expect(getSnap(snap).Status.Phase).To(Equal(vtv1.SnapshotUploading))
 		c := job.Spec.Template.Spec.Containers[0]
 		Expect(c.Args).To(ContainElements("snapshot", "--name", "snap-1", "--bucket", "bkt", "--prefix", "pre",
-			"--endpoint", "http://silo:9000", "--force-path-style", "--tag", "latest",
+			"--endpoint", "http://silo:9000", "--force-path-style", "--tag", "latest", "--owner", ns,
 			"--keyspace", "commerce:1", "--keyspace", "customer:1"))
 		Expect(job.Spec.Template.Spec.ServiceAccountName).To(Equal("snapshots"))
 		Expect(c.Resources.Requests.Memory().String()).To(Equal("128Mi"))

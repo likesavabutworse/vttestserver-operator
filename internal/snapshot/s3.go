@@ -77,6 +77,7 @@ func (s *S3Store) key(parts ...string) string {
 	return k
 }
 
+func (s *S3Store) claimKey(name string) string    { return s.key("snapshots", name, "claim") }
 func (s *S3Store) dataKey(name string) string     { return s.key("snapshots", name, "data.tar.zst") }
 func (s *S3Store) manifestKey(name string) string { return s.key("snapshots", name, "manifest.json") }
 func (s *S3Store) tagKey(tag string) string       { return s.key("tags", tag) }
@@ -117,6 +118,30 @@ func (s *S3Store) getAll(ctx context.Context, key string) ([]byte, error) {
 func (s *S3Store) put(ctx context.Context, key string, r io.Reader) error {
 	_, err := s.up.UploadObject(ctx, &transfermanager.UploadObjectInput{Bucket: &s.bucket, Key: &key, Body: r})
 	return err
+}
+
+// Claim writes the claim only if it does not exist yet (If-None-Match), so of two owners that claim a name
+// at the same time, one gets ErrExists. Storage that ignores If-None-Match gives no such guarantee.
+func (s *S3Store) Claim(ctx context.Context, name, owner string) error {
+	key := s.claimKey(name)
+	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: &s.bucket, Key: &key, Body: strings.NewReader(owner + "\n"), IfNoneMatch: aws.String("*"),
+	})
+	if err == nil {
+		return nil
+	}
+	if ae, ok := errors.AsType[smithy.APIError](err); !ok ||
+		(ae.ErrorCode() != "PreconditionFailed" && ae.ErrorCode() != "ConditionalRequestConflict") {
+		return fmt.Errorf("claim %s: %w", key, err)
+	}
+	b, err := s.getAll(ctx, key)
+	if err != nil {
+		return err
+	}
+	if o := strings.TrimSpace(string(b)); o != owner {
+		return fmt.Errorf("snapshot %q is claimed by %q: %w", name, o, ErrExists)
+	}
+	return nil
 }
 
 func (s *S3Store) Resolve(ctx context.Context, tag string) (string, error) {

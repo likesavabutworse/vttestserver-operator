@@ -15,8 +15,11 @@ import (
 
 // TakeOptions are the inputs of Take.
 type TakeOptions struct {
-	DataDir     string
-	Name        string
+	DataDir string
+	Name    string
+	// Owner reserves the name in the store, so that two writers cannot mix their data under one name.
+	// The operator uses the namespace: snapshot names are unique only within one.
+	Owner       string
 	Tags        []string
 	Fingerprint manifest.Fingerprint
 	Vitess      string
@@ -24,7 +27,7 @@ type TakeOptions struct {
 	Now func() time.Time
 }
 
-// Take archives the data dir and writes it to the store. The order is data, then
+// Take archives the data dir and writes it to the store. The order is claim, data, then
 // manifest, then tags, so a reader that sees a tag always finds a complete snapshot.
 // The caller must make sure mysqld is stopped.
 func Take(ctx context.Context, st Store, o TakeOptions) (manifest.Manifest, error) {
@@ -37,6 +40,9 @@ func Take(ctx context.Context, st Store, o TakeOptions) (manifest.Manifest, erro
 		}
 	}
 	if err := o.Fingerprint.Validate(); err != nil {
+		return manifest.Manifest{}, err
+	}
+	if err := st.Claim(ctx, o.Name, o.Owner); err != nil {
 		return manifest.Manifest{}, err
 	}
 	if _, err := st.Manifest(ctx, o.Name); err == nil {
