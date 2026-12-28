@@ -322,6 +322,28 @@ var _ = Describe("VTTestServer controller", func() {
 		Expect(hash()).NotTo(Equal(first))
 	})
 
+	It("removes the old settings from my.cnf when mysqlConfig is removed", func() {
+		s := baseServer(ns, "shop")
+		s.Spec.MySQLConfig = map[string]string{"max_connections": "600"}
+		Expect(k8sClient.Create(ctx, s)).To(Succeed())
+		reconcileServer(r, s)
+
+		s = getServer(s)
+		s.Spec.MySQLConfig = nil
+		Expect(k8sClient.Update(ctx, s)).To(Succeed())
+		reconcileServer(r, s)
+		var sts appsv1.StatefulSet
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "shop"}, &sts)).To(Succeed())
+		// The pod rolls, and the my.cnf step runs without settings, which removes the block that the
+		// data dir still has. A restored data dir can bring such a block too.
+		Expect(sts.Spec.Template.Annotations).NotTo(HaveKey("vttestserver-operator.io/mysql-config-hash"))
+		init := sts.Spec.Template.Spec.InitContainers
+		Expect(init).To(HaveLen(1))
+		Expect(init[0].Name).To(Equal("apply-my-cnf"))
+		Expect(init[0].Args).To(Equal([]string{"apply-my-cnf", "--data-dir", "/vt/vtdataroot"}))
+		Expect(init[0].VolumeMounts).To(HaveLen(1))
+	})
+
 	It("adds the restore init container and a persistent volume claim", func() {
 		s := baseServer(ns, "shop")
 		s.Spec.Storage = vtv1.StorageSpec{Type: vtv1.StoragePersistent}
@@ -338,7 +360,9 @@ var _ = Describe("VTTestServer controller", func() {
 		Expect(sts.Spec.VolumeClaimTemplates).To(HaveLen(1))
 		Expect(sts.Spec.Template.Spec.ServiceAccountName).To(Equal("snapshots"))
 		init := sts.Spec.Template.Spec.InitContainers
-		Expect(init).To(HaveLen(1), "no mysqlConfig: only the restore container")
+		// The my.cnf step runs after the restore also without mysqlConfig: the snapshot can bring settings.
+		Expect(init).To(HaveLen(2))
+		Expect(init[1].Name).To(Equal("apply-my-cnf"))
 		Expect(init[0].Image).To(Equal("datactl:test"))
 		Expect(init[0].Args).To(ContainElements("restore", "--bucket", "bkt", "--prefix", "pre", "--endpoint", "http://silo:9000",
 			"--force-path-style", "--tag", "latest", "--pin-file", "/etc/vttest/restore-pin/name", "--keyspace", "commerce:1"))

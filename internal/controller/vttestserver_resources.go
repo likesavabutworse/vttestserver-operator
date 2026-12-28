@@ -218,20 +218,23 @@ func restoreInitContainer(s *vtv1.VTTestServer, datactlImage string) corev1.Cont
 
 // myCnfInitContainer writes spec.mysqlConfig into the my.cnf of an existing data dir on every pod start.
 // Vitess reads --extra-my-cnf only when it first initialises a data dir, so a restored or older data dir
-// would keep its old settings.
-func myCnfInitContainer(datactlImage string) corev1.Container {
-	return corev1.Container{
+// would keep its old settings. It runs also without spec.mysqlConfig: then it removes the settings that
+// an earlier spec.mysqlConfig or a restored snapshot left.
+func myCnfInitContainer(s *vtv1.VTTestServer, datactlImage string) corev1.Container {
+	c := corev1.Container{
 		Name:            myCnfContainer,
 		Image:           datactlImage,
 		Command:         []string{datactlBinary},
-		Args:            []string{"apply-my-cnf", argDataDir, dataDir, "--file", cnfMountPath + "/" + cnfFileName},
+		Args:            []string{"apply-my-cnf", argDataDir, dataDir},
 		Resources:       datactlResources(),
 		SecurityContext: containerSecurityContext(),
-		VolumeMounts: []corev1.VolumeMount{
-			{Name: dataVolume, MountPath: dataDir},
-			{Name: mycnfVolume, MountPath: cnfMountPath, ReadOnly: true},
-		},
+		VolumeMounts:    []corev1.VolumeMount{{Name: dataVolume, MountPath: dataDir}},
 	}
+	if len(s.Spec.MySQLConfig) > 0 {
+		c.Args = append(c.Args, "--file", cnfMountPath+"/"+cnfFileName)
+		c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: mycnfVolume, MountPath: cnfMountPath, ReadOnly: true})
+	}
+	return c
 }
 
 func containerSecurityContext() *corev1.SecurityContext {
@@ -354,10 +357,8 @@ func buildStatefulSet(s *vtv1.VTTestServer, datactlImage string, replicas int32)
 		}})
 	}
 
-	if len(s.Spec.MySQLConfig) > 0 {
-		// After the restore: it changes the my.cnf that the restore brought.
-		initContainers = append(initContainers, myCnfInitContainer(datactlImage))
-	}
+	// After the restore: it changes the my.cnf that the restore brought.
+	initContainers = append(initContainers, myCnfInitContainer(s, datactlImage))
 
 	sts := &appsv1.StatefulSet{
 		ObjectMeta: metav1.ObjectMeta{Name: s.Name, Namespace: s.Namespace, Labels: labels},

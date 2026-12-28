@@ -222,12 +222,15 @@ func newApplyMyCnfCmd() *cobra.Command {
 		Long: "Vitess writes my.cnf only when it first initialises a data dir, " +
 			"and a restored snapshot carries the old file.\n" +
 			"This command adds the settings of --file as a marked block at the end of every vt_*/my.cnf, and replaces that\n" +
-			"block on every call. It does nothing on a data dir without my.cnf.",
+			"block on every call. Without --file it removes the block. It does nothing on a data dir without my.cnf.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			extra, err := os.ReadFile(file)
-			if err != nil {
-				return err
+			var extra []byte
+			if file != "" {
+				var err error
+				if extra, err = os.ReadFile(file); err != nil {
+					return err
+				}
 			}
 			n, err := snapshot.ApplyMyCnf(dataDir, extra)
 			if err != nil {
@@ -239,8 +242,7 @@ func newApplyMyCnfCmd() *cobra.Command {
 	}
 	fl := cmd.Flags()
 	fl.StringVar(&dataDir, "data-dir", "/vt/vtdataroot", "vttestserver data dir")
-	fl.StringVar(&file, "file", "", "option file with the [mysqld] settings to apply")
-	_ = cmd.MarkFlagRequired("file")
+	fl.StringVar(&file, "file", "", "option file with the [mysqld] settings to apply; none removes earlier settings")
 	return cmd
 }
 

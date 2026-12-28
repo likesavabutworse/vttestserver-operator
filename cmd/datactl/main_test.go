@@ -173,6 +173,13 @@ func TestApplyMyCnf(t *testing.T) {
 	if _, err := run(t, snapshot.NewMemStore(), "apply-my-cnf", "--data-dir", dir, "--file", "/does/not/exist"); err == nil {
 		t.Fatal("a missing settings file must be an error")
 	}
+	// No settings, for example after spec.mysqlConfig was removed: the old block must go.
+	if out, err = run(t, snapshot.NewMemStore(), "apply-my-cnf", "--data-dir", dir); err != nil || !strings.Contains(out, "changed: 1") {
+		t.Fatalf("without --file the block must be removed: %q %v", out, err)
+	}
+	if b, _ := os.ReadFile(cnf); strings.Contains(string(b), "max_connections = 88") {
+		t.Fatalf("old settings stayed:\n%s", b)
+	}
 }
 
 func TestDelete(t *testing.T) {

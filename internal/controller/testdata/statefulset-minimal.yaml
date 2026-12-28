@@ -85,6 +85,29 @@ spec:
           name: data
         - mountPath: /tmp
           name: tmp
+      initContainers:
+      - args:
+        - apply-my-cnf
+        - --data-dir
+        - /vt/vtdataroot
+        command:
+        - /datactl
+        image: datactl:test
+        name: apply-my-cnf
+        resources:
+          limits:
+            memory: 256Mi
+          requests:
+            memory: 128Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /vt/vtdataroot
+          name: data
       securityContext:
         fsGroup: 999
         runAsGroup: 999
