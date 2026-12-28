@@ -143,6 +143,13 @@ func TestExtractRejectsEscapes(t *testing.T) {
 			{Name: "l", Typeflag: tar.TypeSymlink, Linkname: "sub/.."},
 			{Name: "l/../../x", Typeflag: tar.TypeReg, Mode: 0o600},
 		},
+		// Each link looks harmless on its own path, but l1/l3 really is l3, so its target is
+		// outside, and the file l3 is then written through it.
+		"symlink chain": {
+			{Name: "l1", Typeflag: tar.TypeSymlink, Linkname: "."},
+			{Name: "l1/l3", Typeflag: tar.TypeSymlink, Linkname: "../escaped"},
+			{Name: "l3", Typeflag: tar.TypeReg, Mode: 0o600},
+		},
 		"device": {{Name: "dev", Typeflag: tar.TypeChar, Mode: 0o600}},
 	}
 	for name, hdrs := range cases {

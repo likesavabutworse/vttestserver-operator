@@ -128,21 +128,20 @@ func ExtractArchive(r io.Reader, dir string) (Digest, error) {
 	defer zr.Close()
 	tr := tar.NewReader(zr)
 
-	root, err := filepath.Abs(dir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return Digest{}, err
+	}
+	// Every write goes through root, which refuses any path that resolves outside dir, also
+	// through symlinks that the archive created earlier.
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return Digest{}, err
 	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return Digest{}, err
-	}
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		return Digest{}, err
-	}
+	defer func() { _ = root.Close() }()
 	asRoot := os.Geteuid() == 0
 
 	type dirMode struct {
-		path string
+		name string
 		mode fs.FileMode
 	}
 	var dirs []dirMode
@@ -155,52 +154,18 @@ func ExtractArchive(r io.Reader, dir string) (Digest, error) {
 		if err != nil {
 			return Digest{}, fmt.Errorf("read archive: %w", err)
 		}
-		target, err := safeJoin(root, hdr.Name)
-		if err != nil {
-			return Digest{}, err
+		name := path.Clean(strings.TrimSuffix(hdr.Name, "/"))
+		if !filepath.IsLocal(filepath.FromSlash(name)) {
+			return Digest{}, fmt.Errorf("archive entry %q is outside the data dir", hdr.Name)
 		}
-		if err := checkParent(root, target); err != nil {
-			return Digest{}, err
+		if err := extractEntry(root, hdr, name, tr); err != nil {
+			return Digest{}, fmt.Errorf("archive entry %q: %w", hdr.Name, err)
 		}
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return Digest{}, err
-			}
-			dirs = append(dirs, dirMode{target, fs.FileMode(hdr.Mode).Perm()})
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return Digest{}, err
-			}
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-			if err != nil {
-				return Digest{}, err
-			}
-			if _, err := io.Copy(f, tr); err != nil {
-				_ = f.Close()
-				return Digest{}, fmt.Errorf("extract %s: %w", hdr.Name, err)
-			}
-			if err := f.Close(); err != nil {
-				return Digest{}, err
-			}
-			if err := os.Chmod(target, fs.FileMode(hdr.Mode).Perm()); err != nil {
-				return Digest{}, err
-			}
-		case tar.TypeSymlink:
-			if err := checkSymlink(root, target, hdr.Linkname); err != nil {
-				return Digest{}, err
-			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return Digest{}, err
-			}
-			if err := os.Symlink(hdr.Linkname, target); err != nil {
-				return Digest{}, err
-			}
-		default:
-			return Digest{}, fmt.Errorf("archive entry %q has unsupported type %q", hdr.Name, string(hdr.Typeflag))
+		if hdr.Typeflag == tar.TypeDir {
+			dirs = append(dirs, dirMode{name, fs.FileMode(hdr.Mode).Perm()})
 		}
 		if asRoot {
-			if err := os.Lchown(target, hdr.Uid, hdr.Gid); err != nil {
+			if err := root.Lchown(name, hdr.Uid, hdr.Gid); err != nil {
 				return Digest{}, err
 			}
 		}
@@ -214,56 +179,47 @@ func ExtractArchive(r io.Reader, dir string) (Digest, error) {
 		return Digest{}, err
 	}
 	// Directory modes are set last: a mode without the write bit would block the children.
-	slices.SortFunc(dirs, func(a, b dirMode) int { return len(b.path) - len(a.path) })
+	slices.SortFunc(dirs, func(a, b dirMode) int { return len(b.name) - len(a.name) })
 	for _, d := range dirs {
-		if err := os.Chmod(d.path, d.mode); err != nil {
+		if err := root.Chmod(d.name, d.mode); err != nil {
 			return Digest{}, err
 		}
 	}
 	return Digest{SHA256: hex.EncodeToString(h.Sum(nil)), SizeBytes: c.n}, nil
 }
 
-func safeJoin(root, name string) (string, error) {
-	clean := path.Clean(strings.TrimSuffix(name, "/"))
-	if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
-		return "", fmt.Errorf("archive entry %q is outside the data dir", name)
-	}
-	if clean == "." {
-		return root, nil
-	}
-	return filepath.Join(root, filepath.FromSlash(clean)), nil
-}
-
-// checkParent makes sure no symlink on the way leads out of root.
-func checkParent(root, target string) error {
-	parent := filepath.Dir(target)
-	for {
-		if parent == root || len(parent) <= len(root) {
-			return nil
+func extractEntry(root *os.Root, hdr *tar.Header, name string, body io.Reader) error {
+	switch hdr.Typeflag {
+	case tar.TypeDir:
+		return root.MkdirAll(name, 0o755)
+	case tar.TypeReg:
+		if err := root.MkdirAll(path.Dir(name), 0o755); err != nil {
+			return err
 		}
-		if resolved, err := filepath.EvalSymlinks(parent); err == nil {
-			if !within(root, resolved) {
-				return fmt.Errorf("archive entry %q goes through a symlink out of the data dir", target)
-			}
-			return nil
+		f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		if err != nil {
+			return err
 		}
-		parent = filepath.Dir(parent)
+		if _, err := io.Copy(f, body); err != nil {
+			_ = f.Close()
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
+		return root.Chmod(name, fs.FileMode(hdr.Mode).Perm())
+	case tar.TypeSymlink:
+		// root does not check where a new symlink points, only what is reached through it.
+		if path.IsAbs(hdr.Linkname) || !filepath.IsLocal(filepath.Join(filepath.Dir(filepath.FromSlash(name)), filepath.FromSlash(hdr.Linkname))) {
+			return errors.New("symlink points out of the data dir")
+		}
+		if err := root.MkdirAll(path.Dir(name), 0o755); err != nil {
+			return err
+		}
+		return root.Symlink(hdr.Linkname, name)
+	default:
+		return fmt.Errorf("unsupported type %q", string(hdr.Typeflag))
 	}
-}
-
-func checkSymlink(root, target, linkname string) error {
-	if filepath.IsAbs(linkname) {
-		return fmt.Errorf("symlink %q has an absolute target", target)
-	}
-	if !within(root, filepath.Join(filepath.Dir(target), linkname)) {
-		return fmt.Errorf("symlink %q points out of the data dir", target)
-	}
-	return nil
-}
-
-func within(root, p string) bool {
-	rel, err := filepath.Rel(root, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // ClearDir removes everything in dir except lost+found. It does not remove dir.
