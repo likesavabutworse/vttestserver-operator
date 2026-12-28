@@ -585,7 +585,9 @@ func (r *VTTestServerReconciler) apply(ctx context.Context, s *vtv1.VTTestServer
 	if len(in.vschema) == 0 && len(in.sql) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	// The client waits for vtctld until this deadline, and the worker waits with it. vtctld answers in
+	// milliseconds once it is up, and a failed apply is retried 10 seconds later anyway.
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	dial := r.Dial
 	if dial == nil {

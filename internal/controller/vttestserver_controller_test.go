@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -54,10 +55,14 @@ type fakeVitess struct {
 	sql      []string
 	dials    atomic.Int32
 	failWith error
+	deadline time.Time // of the context of the last dial
 }
 
-func (f *fakeVitess) dial(context.Context, string, string) (VitessClient, error) {
+func (f *fakeVitess) dial(ctx context.Context, _, _ string) (VitessClient, error) {
 	f.dials.Add(1)
+	f.mu.Lock()
+	f.deadline, _ = ctx.Deadline()
+	f.mu.Unlock()
 	return f, nil
 }
 
@@ -454,6 +459,20 @@ var _ = Describe("VTTestServer controller", func() {
 		makePod(s, true, nil)
 		reconcileServer(r, s)
 		Expect(f.calls()).To(Equal(before + 3 + 3))
+	})
+
+	It("gives up on a server that does not answer within seconds, so it cannot hold a worker for minutes", func() {
+		Expect(k8sClient.Create(ctx, configMap(ns, "vs", map[string]string{"commerce.json": commerceVSchema}))).To(Succeed())
+		s := baseServer(ns, "shop")
+		s.Spec.VSchema = &vtv1.VSchemaSource{ConfigMapRef: corev1.LocalObjectReference{Name: "vs"}}
+		Expect(k8sClient.Create(ctx, s)).To(Succeed())
+		reconcileServer(r, s)
+		makePod(s, true, nil)
+		reconcileServer(r, s)
+		Expect(f.dials.Load()).To(BeNumerically(">", 0))
+		// The client waits for vtctld until the deadline: a NetworkPolicy that blocks the port must not
+		// keep this worker away from the other servers for long.
+		Expect(time.Until(f.deadline)).To(BeNumerically("<=", 30*time.Second))
 	})
 
 	It("retries a failed apply after a delay and keeps the server not Ready", func() {
