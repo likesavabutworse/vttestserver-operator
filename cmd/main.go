@@ -67,7 +67,6 @@ func main() {
 	var maxConcurrentReconciles int
 	var watchNamespaces string
 	var leaseDuration, renewDeadline, retryPeriod time.Duration
-	var releaseLeaseOnShutdown bool
 	var quiesceTimeout, uploadTimeout time.Duration
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
@@ -80,9 +79,6 @@ func main() {
 	flag.DurationVar(&leaseDuration, "leader-election-lease-duration", 15*time.Second,
 		"How long a leader lease stays valid. "+
 			"After a crash of the leader, a new leader starts working after this time at most.")
-	flag.BoolVar(&releaseLeaseOnShutdown, "leader-election-release-on-shutdown", true,
-		"Give up the leader lease when the process gets SIGTERM, so the other replica takes over at once. "+
-			"Turn it off only to test how a crash behaves: the other replica then waits for the lease to run out.")
 	flag.DurationVar(&renewDeadline, "leader-election-renew-deadline", 10*time.Second,
 		"How long the leader tries to renew the lease before it steps down. Must be shorter than the lease duration.")
 	flag.DurationVar(&retryPeriod, "leader-election-retry-period", 2*time.Second,
@@ -158,7 +154,7 @@ func main() {
 		RetryPeriod:            &retryPeriod,
 		// The program ends right after the manager stops, so a leader that gets SIGTERM (a rollout, a node
 		// drain) gives up the lease at once and the other replica does not wait for the lease to run out.
-		LeaderElectionReleaseOnCancel: releaseLeaseOnShutdown,
+		LeaderElectionReleaseOnCancel: true,
 	})
 	if err != nil {
 		setupLog.Error(err, "Failed to start manager")
