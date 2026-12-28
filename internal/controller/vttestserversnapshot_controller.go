@@ -360,6 +360,14 @@ func (r *VTTestServerSnapshotReconciler) expire(ctx context.Context, snap *vtv1.
 
 // finalize runs when the object is deleted. With deletionPolicy Delete, it removes the S3 objects first.
 func (r *VTTestServerSnapshotReconciler) finalize(ctx context.Context, snap *vtv1.VTTestServerSnapshot) (ctrl.Result, error) {
+	// Stop the upload first. While its pod may still read the volume, the server must not start and the
+	// S3 objects must not be deleted: the upload could still finish and publish a copy of a running server.
+	if err := r.deleteUploadJob(ctx, snap); err != nil {
+		return ctrl.Result{}, err
+	}
+	if running, err := uploadRunning(ctx, r.Client, snap.Namespace, snap.Name); err != nil || running {
+		return ctrl.Result{RequeueAfter: pollInterval}, err
+	}
 	var server vtv1.VTTestServer
 	if err := r.Get(ctx, client.ObjectKey{Namespace: snap.Namespace, Name: snap.Spec.ServerRef.Name}, &server); err == nil {
 		if err := r.release(ctx, snap, &server); err != nil {
@@ -496,6 +504,33 @@ func jobPodSpec(snap *vtv1.VTTestServerSnapshot, image string, args []string, vo
 	}
 }
 
+func uploadJobName(snapName string) string { return snapName + "-upload" }
+
+// uploadRunning reports whether the upload Job of a snapshot may still read the server volume: the Job is
+// not finished and not being deleted, or one of its pods has not ended. A deleted Job takes some seconds
+// to stop its pod.
+func uploadRunning(ctx context.Context, c client.Reader, ns, snapName string) (bool, error) {
+	var pods corev1.PodList
+	if err := c.List(ctx, &pods, client.InNamespace(ns), client.MatchingLabels{"job-name": uploadJobName(snapName)}); err != nil {
+		return false, err
+	}
+	for _, p := range pods.Items {
+		if p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed {
+			return true, nil
+		}
+	}
+	var job batchv1.Job
+	err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: uploadJobName(snapName)}, &job)
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	done, failed := jobDone(&job)
+	return job.DeletionTimestamp.IsZero() && !done && !failed, nil
+}
+
 func uploadJob(snap *vtv1.VTTestServerSnapshot, server *vtv1.VTTestServer, image string, deadline time.Duration) *batchv1.Job {
 	args := append([]string{"snapshot", argDataDir, dataDir, "--name", snap.Name}, s3Args(snap.Spec.S3)...)
 	for _, t := range snap.Spec.Tags {
@@ -503,7 +538,7 @@ func uploadJob(snap *vtv1.VTTestServerSnapshot, server *vtv1.VTTestServer, image
 	}
 	args = append(args, fingerprintArgs(server)...)
 	return &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: snap.Name + "-upload", Namespace: snap.Namespace, Labels: jobLabels(snap)},
+		ObjectMeta: metav1.ObjectMeta{Name: uploadJobName(snap.Name), Namespace: snap.Namespace, Labels: jobLabels(snap)},
 		Spec: batchv1.JobSpec{
 			BackoffLimit:          ptr.To[int32](0),
 			ActiveDeadlineSeconds: new(int64(deadline.Seconds())),

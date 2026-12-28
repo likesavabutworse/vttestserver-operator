@@ -86,10 +86,11 @@ func finishJob(job *batchv1.Job, succeeded bool, msg manifest.TerminationMessage
 		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "datactl", Image: "x"}}},
 	}
 	Expect(k8sClient.Create(ctx, pod)).To(Succeed())
-	code := int32(0)
+	code, phase := int32(0), corev1.PodSucceeded
 	if !succeeded {
-		code = 1
+		code, phase = 1, corev1.PodFailed
 	}
+	pod.Status.Phase = phase
 	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "datactl",
 		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: code, Message: string(raw)}}}}
 	Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
@@ -112,6 +113,27 @@ func finishJob(job *batchv1.Job, succeeded bool, msg manifest.TerminationMessage
 		}
 	}
 	Expect(k8sClient.Status().Update(ctx, job)).To(Succeed())
+}
+
+// runningUploadPod creates the pod that the Job controller would make for an upload Job, still running.
+func runningUploadPod(ns, snapName string) *corev1.Pod {
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: snapName + "-upload-pod", Namespace: ns,
+			Labels: map[string]string{"job-name": snapName + "-upload", labelManaged: managedBy}},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "datactl", Image: "x"}}},
+	}
+	Expect(k8sClient.Create(ctx, pod)).To(Succeed())
+	pod.Status.Phase = corev1.PodRunning
+	Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
+	return pod
+}
+
+// removePod deletes a pod at once, as the kubelet would after the grace period.
+func removePod(pod *corev1.Pod) {
+	Expect(k8sClient.Delete(ctx, pod, client.GracePeriodSeconds(0))).To(Succeed())
+	Eventually(func() bool {
+		return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(pod), &corev1.Pod{}))
+	}).Should(BeTrue())
 }
 
 var _ = Describe("VTTestServerSnapshot controller", func() {
@@ -503,6 +525,33 @@ var _ = Describe("VTTestServerSnapshot controller", func() {
 		res := reconcileSnap(r, snap)
 		Expect(res.RequeueAfter).To(BeNumerically(">", 59*time.Minute))
 		Expect(getSnap(snap).Status.Phase).To(Equal(vtv1.SnapshotReady))
+	})
+
+	It("keeps the server stopped until the upload pod is gone when the snapshot is deleted during the upload", func() {
+		s := persistentReadyServer(ns, "shop")
+		snap := newSnap(ns, "snap-1", "shop")
+		snap.Spec.DeletionPolicy = vtv1.DeletionDelete
+		Expect(k8sClient.Create(ctx, snap)).To(Succeed())
+		reconcileSnap(r, snap) // adds the finalizer, so its status patch conflicts
+		reconcileSnap(r, snap)
+		reconcileSnap(r, snap)
+		Expect(getSnap(snap).Status.Phase).To(Equal(vtv1.SnapshotUploading))
+		pod := runningUploadPod(ns, "snap-1")
+
+		By("the upload pod still reads the volume: the Job goes, the hold and the S3 objects stay")
+		Expect(k8sClient.Delete(ctx, getSnap(snap))).To(Succeed())
+		reconcileSnap(r, snap)
+		Expect(getServer(s).Annotations[vtv1.SnapshotHoldAnnot]).To(Equal("snap-1"))
+		Eventually(func() bool {
+			return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: "snap-1-upload"}, &batchv1.Job{}))
+		}).Should(BeTrue())
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: "snap-1-delete"}, &batchv1.Job{})).NotTo(Succeed())
+
+		By("the pod is gone: the server is released and the S3 objects are deleted")
+		removePod(pod)
+		reconcileSnap(r, snap)
+		Expect(getServer(s).Annotations).NotTo(HaveKey(vtv1.SnapshotHoldAnnot))
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: "snap-1-delete"}, &batchv1.Job{})).To(Succeed())
 	})
 
 	It("lets go of a Delete snapshot in a namespace that is being deleted, where no Job can start", func() {

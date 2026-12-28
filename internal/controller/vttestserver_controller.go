@@ -155,7 +155,8 @@ func (r *VTTestServerReconciler) reconcile(ctx context.Context, s *vtv1.VTTestSe
 		return ctrl.Result{}, err
 	}
 
-	if err := r.releaseStaleHold(ctx, s); err != nil {
+	waitForUpload, err := r.releaseStaleHold(ctx, s)
+	if err != nil {
 		return ctrl.Result{}, err
 	}
 	held := s.Annotations[vtv1.SnapshotHoldAnnot] != ""
@@ -176,6 +177,10 @@ func (r *VTTestServerReconciler) reconcile(ctx context.Context, s *vtv1.VTTestSe
 		s.Status.Phase = vtv1.PhaseSuspended
 		s.Status.AppliedPodUID = ""
 		setCondition(s, vtv1.ConditionReady, metav1.ConditionFalse, "Suspended", "stopped for snapshot "+s.Annotations[vtv1.SnapshotHoldAnnot])
+		if waitForUpload {
+			// Nothing else wakes the server when the upload pod of a gone snapshot ends.
+			return ctrl.Result{RequeueAfter: pollInterval}, nil
+		}
 		return ctrl.Result{}, nil
 	}
 
@@ -242,17 +247,17 @@ func readyMessage(s *vtv1.VTTestServer) string {
 
 // releaseStaleHold removes a snapshot hold whose snapshot is gone or finished. The snapshot controller
 // releases the hold itself, but a crash or a failed patch at the wrong moment must not leave a server
-// stopped for good.
-func (r *VTTestServerReconciler) releaseStaleHold(ctx context.Context, s *vtv1.VTTestServer) error {
+// stopped for good. It keeps the hold, and returns true, while the upload pod may still read the volume.
+func (r *VTTestServerReconciler) releaseStaleHold(ctx context.Context, s *vtv1.VTTestServer) (bool, error) {
 	holder := s.Annotations[vtv1.SnapshotHoldAnnot]
 	if holder == "" {
-		return nil
+		return false, nil
 	}
 	var snap vtv1.VTTestServerSnapshot
 	err := r.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: holder}, &snap)
 	stale := apierrors.IsNotFound(err)
 	if err != nil && !stale {
-		return err
+		return false, err
 	}
 	if err == nil {
 		switch snap.Status.Phase {
@@ -264,12 +269,15 @@ func (r *VTTestServerReconciler) releaseStaleHold(ctx context.Context, s *vtv1.V
 		}
 	}
 	if !stale {
-		return nil
+		return false, nil
+	}
+	if running, err := uploadRunning(ctx, r.Client, s.Namespace, holder); err != nil || running {
+		return running, err
 	}
 	logf.FromContext(ctx).Info("released a stale snapshot hold", "snapshot", holder)
 	patch := client.MergeFrom(s.DeepCopy())
 	delete(s.Annotations, vtv1.SnapshotHoldAnnot)
-	return r.Patch(ctx, s, patch)
+	return false, r.Patch(ctx, s, patch)
 }
 
 func (r *VTTestServerReconciler) fail(s *vtv1.VTTestServer, reason, msg string) {

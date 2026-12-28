@@ -591,6 +591,19 @@ var _ = Describe("VTTestServer controller", func() {
 			Expect(replicas(s)).To(Equal(int32(1)))
 		})
 
+		It("stays while the upload pod of a gone snapshot still reads the volume", func() {
+			s := holdServer("shop", "ghost")
+			pod := runningUploadPod(ns, "ghost")
+			res := reconcileServer(r, s)
+			Expect(getServer(s).Annotations).To(HaveKey(vtv1.SnapshotHoldAnnot))
+			Expect(replicas(s)).To(Equal(int32(0)))
+			Expect(res.RequeueAfter).To(BeNumerically(">", 0))
+
+			removePod(pod)
+			reconcileServer(r, s)
+			Expect(getServer(s).Annotations).NotTo(HaveKey(vtv1.SnapshotHoldAnnot))
+		})
+
 		It("is released when the snapshot has finished, whatever way it ended", func() {
 			for i, phase := range []string{vtv1.SnapshotReady, vtv1.SnapshotFailed, vtv1.SnapshotExpired} {
 				name := fmt.Sprintf("done-%d", i)
