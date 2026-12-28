@@ -1,7 +1,7 @@
 package vitess
 
 import (
-	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -36,22 +36,48 @@ func TestParseVSchema(t *testing.T) {
 }
 
 func TestSplitStatements(t *testing.T) {
-	sql := `-- sequences
+	cases := map[string]struct {
+		sql  string
+		want []string
+	}{
+		"comments and quoted semicolons": {
+			sql: `-- sequences
 create table if not exists customer_seq(id int, next_id bigint, cache bigint, primary key(id)) comment 'vitess_sequence';
 insert into customer_seq(id, next_id, cache) values(0, 1000, 100) on duplicate key update id = id; # keep
 create table if not exists t(a varchar(10) default 'x;y', b int) comment "semi;colon";
-select 1`
-	want := []string{
-		"create table if not exists customer_seq(id int, next_id bigint, cache bigint, primary key(id)) comment 'vitess_sequence'",
-		"insert into customer_seq(id, next_id, cache) values(0, 1000, 100) on duplicate key update id = id",
-		`create table if not exists t(a varchar(10) default 'x;y', b int) comment "semi;colon"`,
-		"select 1",
+select 1`,
+			// A comment stays with the statement after it: MySQL ignores it.
+			want: []string{
+				"-- sequences\ncreate table if not exists customer_seq(id int, next_id bigint, cache bigint, primary key(id)) comment 'vitess_sequence'",
+				"insert into customer_seq(id, next_id, cache) values(0, 1000, 100) on duplicate key update id = id",
+				"# keep\ncreate table if not exists t(a varchar(10) default 'x;y', b int) comment \"semi;colon\"",
+				"select 1",
+			},
+		},
+		"semicolon in a block comment": {
+			sql:  "/* setup; v2 */ CREATE TABLE a (id INT);",
+			want: []string{"/* setup; v2 */ CREATE TABLE a (id INT)"},
+		},
+		// In MySQL, -- starts a comment only when a space follows.
+		"double minus without a space": {
+			sql:  "INSERT INTO t VALUES (5--3);",
+			want: []string{"INSERT INTO t VALUES (5--3)"},
+		},
+		"only a comment after the last statement": {
+			sql:  "select 1;\n-- end\n",
+			want: []string{"select 1"},
+		},
+		"empty": {sql: "  ;; \n"},
 	}
-	// The comment line at the start leaves a newline before the first statement.
-	if got := SplitStatements(sql); !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %q\nwant %q", got, want)
-	}
-	if got := SplitStatements("  ;; \n"); len(got) != 0 {
-		t.Fatalf("empty input: %q", got)
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got, err := SplitStatements(c.sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("got %q\nwant %q", got, c.want)
+			}
+		})
 	}
 }

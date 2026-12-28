@@ -17,6 +17,7 @@ import (
 	"vitess.io/vitess/go/vt/grpcclient"
 	vschemapb "vitess.io/vitess/go/vt/proto/vschema"
 	vtctldatapb "vitess.io/vitess/go/vt/proto/vtctldata"
+	"vitess.io/vitess/go/vt/sqlparser"
 	"vitess.io/vitess/go/vt/vtctl/grpcvtctldclient"
 	"vitess.io/vitess/go/vt/vtctl/vtctldclient"
 )
@@ -103,45 +104,22 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
-// SplitStatements splits a SQL file into statements on semicolons that end a
-// line or the file. It ignores semicolons in quotes and in "--" and "#" comments.
-// Init SQL is simple DDL, so this is enough. It does not handle DELIMITER.
-func SplitStatements(sql string) []string {
-	var out []string
-	var cur strings.Builder
-	var quote rune
-	rs := []rune(sql)
-	flush := func() {
-		if s := strings.TrimSpace(cur.String()); s != "" {
-			out = append(out, s)
-		}
-		cur.Reset()
+// sqlParser is Vitess's own SQL tokenizer, so a file is split the way vtgate reads it.
+var sqlParser = sqlparser.NewTestParser()
+
+// SplitStatements splits a SQL file into statements. Semicolons in quotes and in
+// comments do not split, and a comment stays with the statement after it. It does
+// not handle DELIMITER.
+func SplitStatements(sql string) ([]string, error) {
+	pieces, err := sqlParser.SplitStatementToPieces(sql)
+	if err != nil {
+		return nil, fmt.Errorf("split SQL: %w", err)
 	}
-	for i := 0; i < len(rs); i++ {
-		r := rs[i]
-		switch {
-		case quote != 0:
-			cur.WriteRune(r)
-			if r == '\\' && i+1 < len(rs) {
-				i++
-				cur.WriteRune(rs[i])
-			} else if r == quote {
-				quote = 0
-			}
-		case r == '\'' || r == '"' || r == '`':
-			quote = r
-			cur.WriteRune(r)
-		case r == '#' || (r == '-' && i+1 < len(rs) && rs[i+1] == '-'):
-			for i < len(rs) && rs[i] != '\n' {
-				i++
-			}
-			cur.WriteRune('\n')
-		case r == ';':
-			flush()
-		default:
-			cur.WriteRune(r)
+	out := make([]string, 0, len(pieces))
+	for _, p := range pieces {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
 		}
 	}
-	flush()
-	return out
+	return out, nil
 }

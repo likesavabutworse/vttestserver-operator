@@ -608,7 +608,11 @@ func (r *VTTestServerReconciler) apply(ctx context.Context, s *vtv1.VTTestServer
 		}
 	}
 	for _, f := range in.sql {
-		if err := c.ExecSQL(ctx, f.keyspace, vitess.SplitStatements(f.text)); err != nil {
+		stmts, err := vitess.SplitStatements(f.text)
+		if err != nil {
+			return err
+		}
+		if err := c.ExecSQL(ctx, f.keyspace, stmts); err != nil {
 			return err
 		}
 	}
