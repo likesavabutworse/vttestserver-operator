@@ -6,7 +6,6 @@ package manifest
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -75,21 +74,6 @@ func NewFingerprint(specs []string) (Fingerprint, error) {
 			return Fingerprint{}, err
 		}
 		fp.Keyspaces = append(fp.Keyspaces, ks)
-	}
-	if err := fp.Validate(); err != nil {
-		return Fingerprint{}, err
-	}
-	return fp, nil
-}
-
-// ParseFingerprint reads a fingerprint in the same JSON shape as the manifest
-// "fingerprint" block, and validates it.
-func ParseFingerprint(r io.Reader) (Fingerprint, error) {
-	var fp Fingerprint
-	dec := json.NewDecoder(r)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&fp); err != nil {
-		return Fingerprint{}, fmt.Errorf("parse fingerprint: %w", err)
 	}
 	if err := fp.Validate(); err != nil {
 		return Fingerprint{}, err

@@ -37,22 +37,6 @@ func TestNewFingerprintErrors(t *testing.T) {
 	}
 }
 
-func TestParseFingerprintJSON(t *testing.T) {
-	fp, err := ParseFingerprint(strings.NewReader(`{"keyspaces":[{"name":"commerce","shards":1}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fp.Keyspaces[0].Name != "commerce" {
-		t.Fatalf("unexpected: %+v", fp)
-	}
-	if _, err := ParseFingerprint(strings.NewReader(`{"keyspaces":[{"name":"commerce","shards":1}],"extra":1}`)); err == nil {
-		t.Fatal("want error for unknown field")
-	}
-	if _, err := ParseFingerprint(strings.NewReader(`not json`)); err == nil {
-		t.Fatal("want error for invalid JSON")
-	}
-}
-
 func TestCheckIgnoresOrder(t *testing.T) {
 	a := Fingerprint{Keyspaces: []Keyspace{{"commerce", 1}, {"customer", 10}}}
 	b := Fingerprint{Keyspaces: []Keyspace{{"customer", 10}, {"commerce", 1}}}

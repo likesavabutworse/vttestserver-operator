@@ -44,29 +44,10 @@ func (c *commonFlags) add(cmd *cobra.Command) {
 	_ = cmd.MarkFlagRequired("bucket")
 }
 
-type fingerprintFlags struct {
-	keyspaces []string
-	file      string
-}
-
-func (f *fingerprintFlags) add(cmd *cobra.Command) {
-	fl := cmd.Flags()
-	fl.StringArrayVar(&f.keyspaces, "keyspace", nil, "keyspace and shard count as name:shards, repeatable")
-	fl.StringVar(&f.file, "fingerprint-file", "", `JSON file {"keyspaces":[{"name":"...","shards":1}]}`)
-	cmd.MarkFlagsMutuallyExclusive("keyspace", "fingerprint-file")
-	cmd.MarkFlagsOneRequired("keyspace", "fingerprint-file")
-}
-
-func (f *fingerprintFlags) load() (manifest.Fingerprint, error) {
-	if f.file != "" {
-		r, err := os.Open(f.file)
-		if err != nil {
-			return manifest.Fingerprint{}, err
-		}
-		defer func() { _ = r.Close() }()
-		return manifest.ParseFingerprint(r)
-	}
-	return manifest.NewFingerprint(f.keyspaces)
+// addKeyspaceFlag adds the repeatable --keyspace flag, which gives the fingerprint of the data dir.
+func addKeyspaceFlag(cmd *cobra.Command, keyspaces *[]string) {
+	cmd.Flags().StringArrayVar(keyspaces, "keyspace", nil, "keyspace and shard count as name:shards, repeatable")
+	_ = cmd.MarkFlagRequired("keyspace")
 }
 
 // writeTermination records the outcome for the operator. A missing or read only
@@ -104,13 +85,13 @@ func newRoot() *cobra.Command {
 
 func newSnapshotCmd() *cobra.Command {
 	var (
-		cf      commonFlags
-		ff      fingerprintFlags
-		dataDir string
-		name    string
-		tags    []string
-		vitess  string
-		owner   string
+		cf        commonFlags
+		keyspaces []string
+		dataDir   string
+		name      string
+		tags      []string
+		vitess    string
+		owner     string
 	)
 	cmd := &cobra.Command{
 		Use:   "snapshot",
@@ -118,7 +99,7 @@ func newSnapshotCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runWithTermination(cf.terminationLog, func() error {
-				fp, err := ff.load()
+				fp, err := manifest.NewFingerprint(keyspaces)
 				if err != nil {
 					return err
 				}
@@ -140,7 +121,7 @@ func newSnapshotCmd() *cobra.Command {
 		},
 	}
 	cf.add(cmd)
-	ff.add(cmd)
+	addKeyspaceFlag(cmd, &keyspaces)
 	fl := cmd.Flags()
 	fl.StringVar(&dataDir, "data-dir", "/vt/vtdataroot", "vttestserver data dir")
 	fl.StringVar(&name, "name", "", "snapshot name")
@@ -154,12 +135,12 @@ func newSnapshotCmd() *cobra.Command {
 
 func newRestoreCmd() *cobra.Command {
 	var (
-		cf      commonFlags
-		ff      fingerprintFlags
-		dataDir string
-		name    string
-		tag     string
-		pinFile string
+		cf        commonFlags
+		keyspaces []string
+		dataDir   string
+		name      string
+		tag       string
+		pinFile   string
 	)
 	cmd := &cobra.Command{
 		Use:   "restore",
@@ -167,7 +148,7 @@ func newRestoreCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runWithTermination(cf.terminationLog, func() error {
-				fp, err := ff.load()
+				fp, err := manifest.NewFingerprint(keyspaces)
 				if err != nil {
 					return err
 				}
@@ -200,7 +181,7 @@ func newRestoreCmd() *cobra.Command {
 		},
 	}
 	cf.add(cmd)
-	ff.add(cmd)
+	addKeyspaceFlag(cmd, &keyspaces)
 	fl := cmd.Flags()
 	fl.StringVar(&dataDir, "data-dir", "/vt/vtdataroot", "vttestserver data dir")
 	fl.StringVar(&name, "name", "", "snapshot name")

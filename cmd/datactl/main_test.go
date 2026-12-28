@@ -54,11 +54,9 @@ func TestSnapshotThenRestore(t *testing.T) {
 		t.Fatalf("snapshot message: %+v", snap)
 	}
 
-	// The fingerprint comes from a file here, in another order.
-	fpFile := filepath.Join(t.TempDir(), "fp.json")
-	_ = os.WriteFile(fpFile, []byte(`{"keyspaces":[{"name":"customer","shards":2},{"name":"commerce","shards":1}]}`), 0o600)
+	// The same keyspaces in another order match.
 	if _, err := run(t, st, "restore", "--bucket", "b", "--data-dir", dst, "--tag", "latest",
-		"--fingerprint-file", fpFile, "--termination-log", tl); err != nil {
+		"--keyspace", "customer:2", "--keyspace", "commerce:1", "--termination-log", tl); err != nil {
 		t.Fatal(err)
 	}
 	if got := readTermination(t, tl); got.Name != "g1" || got.SHA256 != snap.SHA256 {
@@ -127,12 +125,10 @@ func TestFlagRules(t *testing.T) {
 	st := snapshot.NewMemStore()
 	base := []string{"restore", "--bucket", "b", "--data-dir", t.TempDir(), "--termination-log", ""}
 	cases := map[string][]string{
-		"name and tag":             {"--name", "a", "--tag", "b", "--keyspace", "k:1"},
-		"neither name nor tag":     {"--keyspace", "k:1"},
-		"keyspace and file":        {"--tag", "a", "--keyspace", "k:1", "--fingerprint-file", "/x"},
-		"no fingerprint":           {"--tag", "a"},
-		"bad keyspace":             {"--tag", "a", "--keyspace", "k"},
-		"missing fingerprint file": {"--tag", "a", "--fingerprint-file", "/does/not/exist"},
+		"name and tag":         {"--name", "a", "--tag", "b", "--keyspace", "k:1"},
+		"neither name nor tag": {"--keyspace", "k:1"},
+		"no fingerprint":       {"--tag", "a"},
+		"bad keyspace":         {"--tag", "a", "--keyspace", "k"},
 	}
 	for name, extra := range cases {
 		t.Run(name, func(t *testing.T) {
