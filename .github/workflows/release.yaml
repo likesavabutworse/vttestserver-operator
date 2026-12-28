@@ -32,19 +32,20 @@ jobs:
       - id: rp
         uses: googleapis/release-please-action@v5
 
-  # The test and lint workflows already check this commit; publish only if they
-  # passed, rather than running the same checks a second time here.
+  # The test, lint and docker workflows already check this commit; publish only
+  # if they passed, rather than running the same checks a second time here. The
+  # docker run also saves the build cache that the images job restores.
   ci:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Wait for test and lint to pass on this commit
+      - name: Wait for test, lint and docker to pass on this commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHA: ${{ github.sha }}
         run: |
-          for workflow in test.yml lint.yml; do
+          for workflow in test.yml lint.yml docker.yml; do
             id=
             for _ in $(seq 30); do
               id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$SHA" \
@@ -78,7 +79,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  manager-image:
+  # Both images on one builder, so they share the module download and the
+  # build cache.
+  images:
     needs: [release-please, ci]
     runs-on: ubuntu-latest
     steps:
@@ -86,8 +89,23 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
 
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - id: buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Saved by the docker workflow on main; the key must match it to hit.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/docker-go-cache
+          key: docker-go-${{ hashFiles('go.sum', 'Dockerfile') }}
+          restore-keys: docker-go-
+
+      - name: Load the Go caches into the Dockerfile's cache mounts
+        uses: reproducible-containers/buildkit-cache-dance@v3
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          cache-dir: ${{ runner.temp }}/docker-go-cache
+          dockerfile: Dockerfile
+          skip-extraction: true # only the docker workflow saves the cache
 
       - uses: docker/login-action@v4
         with:
@@ -95,7 +113,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - id: meta
+      - id: meta-manager
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
@@ -103,7 +121,7 @@ jobs:
             type=semver,pattern={{version}},value=${{ needs.release-please.outputs.tag_name }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release-please.outputs.tag_name }}
 
-      - id: build
+      - id: build-manager
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -111,34 +129,12 @@ jobs:
           target: manager
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta-manager.outputs.tags }}
+          labels: ${{ steps.meta-manager.outputs.labels }}
           provenance: true
           sbom: true
 
-      - uses: sigstore/cosign-installer@v3
-
-      - name: Sign the image (keyless)
-        run: cosign sign --yes "ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}"
-
-  datactl-image:
-    needs: [release-please, ci]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
-
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - id: meta
+      - id: meta-datactl
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}-datactl
@@ -146,7 +142,7 @@ jobs:
             type=semver,pattern={{version}},value=${{ needs.release-please.outputs.tag_name }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release-please.outputs.tag_name }}
 
-      - id: build
+      - id: build-datactl
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -154,18 +150,20 @@ jobs:
           target: datactl
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta-datactl.outputs.tags }}
+          labels: ${{ steps.meta-datactl.outputs.labels }}
           provenance: true
           sbom: true
 
       - uses: sigstore/cosign-installer@v3
 
-      - name: Sign the image (keyless)
-        run: cosign sign --yes "ghcr.io/${{ github.repository }}-datactl@${{ steps.build.outputs.digest }}"
+      - name: Sign the images (keyless)
+        run: |
+          cosign sign --yes "ghcr.io/${{ github.repository }}@${{ steps.build-manager.outputs.digest }}"
+          cosign sign --yes "ghcr.io/${{ github.repository }}-datactl@${{ steps.build-datactl.outputs.digest }}"
 
   chart:
-    needs: [release-please, manager-image, datactl-image]
+    needs: [release-please, images]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

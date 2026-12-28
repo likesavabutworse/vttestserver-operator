@@ -1,0 +1,60 @@
+name: Docker
+
+# Builds both images on every pull request, without pushing, so a broken
+# Dockerfile fails here and not at release time. Runs on main also save Go's
+# module and build caches from the Dockerfile's cache mounts, which the release
+# workflow restores, so a release does not compile from nothing.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    name: Build the images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Outside the checkout: the module cache holds .go files, which
+      # .dockerignore would let into the build context.
+      - id: cache
+        name: Cache the Go caches of the image builds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/docker-go-cache
+          key: docker-go-${{ hashFiles('go.sum', 'Dockerfile') }}
+          # A dependency bump starts from the previous cache, not from nothing.
+          restore-keys: docker-go-
+
+      - name: Load the Go caches into the Dockerfile's cache mounts
+        uses: reproducible-containers/buildkit-cache-dance@v3
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          cache-dir: ${{ runner.temp }}/docker-go-cache
+          dockerfile: Dockerfile
+          skip-extraction: ${{ steps.cache.outputs.cache-hit }}
+
+      - name: Build the manager image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: manager
+          platforms: linux/amd64,linux/arm64
+
+      - name: Build the datactl image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: datactl
+          platforms: linux/amd64,linux/arm64
