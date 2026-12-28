@@ -205,6 +205,11 @@ func ExtractArchive(r io.Reader, dir string) (Digest, error) {
 			}
 		}
 	}
+	// Read the zstd stream to its end, so the decoder checks the frame checksum:
+	// the tar end marker comes before it.
+	if _, err := io.Copy(io.Discard, zr); err != nil {
+		return Digest{}, fmt.Errorf("read archive: %w", err)
+	}
 	if _, err := io.Copy(io.Discard, tee); err != nil {
 		return Digest{}, err
 	}

@@ -169,10 +169,14 @@ func TestExtractDetectsCorruption(t *testing.T) {
 	if _, err := WriteArchive(&buf, src); err != nil {
 		t.Fatal(err)
 	}
-	b := buf.Bytes()
-	b[len(b)/2] ^= 0xff
-	if _, err := ExtractArchive(bytes.NewReader(b), t.TempDir()); err == nil {
-		t.Fatal("want error for a corrupt stream")
+	// Flip each byte in turn: where it lands decides how the damage shows, and the
+	// archive's layout changes with its file times.
+	for i := range buf.Len() {
+		b := bytes.Clone(buf.Bytes())
+		b[i] ^= 0xff
+		if _, err := ExtractArchive(bytes.NewReader(b), t.TempDir()); err == nil {
+			t.Errorf("byte %d of %d flipped: want error for a corrupt stream", i, len(b))
+		}
 	}
 }
 
