@@ -20,9 +20,23 @@ jobs:
           persist-credentials: false
 
       - name: Setup Go
+        id: go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
+
+      # Only this job saves the Go cache. setup-go's own cache is saved by the
+      # first job to finish, and lint finished first without the test builds.
+      - name: Cache Go modules and builds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          # A dependency bump starts from the previous cache, not from nothing.
+          restore-keys: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
 
       - name: Running Tests
         run: |
