@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -216,9 +217,21 @@ func (s *S3Store) Delete(ctx context.Context, name string) error {
 			}
 		}
 	}
-	for _, k := range keys {
-		if _, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &k}); err != nil {
+	// DeleteObjects takes at most 1000 keys per call.
+	for chunk := range slices.Chunk(keys, 1000) {
+		ids := make([]types.ObjectIdentifier, len(chunk))
+		for i := range chunk {
+			ids[i] = types.ObjectIdentifier{Key: &chunk[i]}
+		}
+		out, err := s.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+			Bucket: &s.bucket, Delete: &types.Delete{Objects: ids, Quiet: aws.Bool(true)},
+		})
+		if err != nil {
 			return err
+		}
+		if len(out.Errors) > 0 {
+			e := out.Errors[0]
+			return fmt.Errorf("delete %s: %s: %s (%d keys failed)", aws.ToString(e.Key), aws.ToString(e.Code), aws.ToString(e.Message), len(out.Errors))
 		}
 	}
 	return nil
